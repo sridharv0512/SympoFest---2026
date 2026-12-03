@@ -1,0 +1,6 @@
+{
+  "name": "SympoFest — Silverton Institute of Technology",
+  "description": "Official technical symposium and event management portal for SympoFest at Silverton Institute of Technology, Anna Nagar, Chennai.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
