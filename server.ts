@@ -23,14 +23,13 @@ import {
   getRegistrationByCode,
   getSymposiumConfig,
   initializeDatabase,
+  IS_POSTGRES,
   listRegistrations,
   updateEvent,
   updateRegistrationStatus,
   updateSymposiumConfig,
 } from './server/db.ts';
 import { generateQrDataUrl, generateRegistrationPassPdf } from './server/pdf.ts';
-
-initializeDatabase();
 
 const app = express();
 app.disable('x-powered-by');
@@ -83,10 +82,7 @@ const lookupSchema = z.object({
 const adminAuthSetupSchema = z.object({
   name: z.string().trim().min(2, 'Name is required').max(80),
   email: z.string().trim().email('Valid email is required').max(150),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .max(128),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
 });
 
 const adminLoginSchema = z.object({
@@ -133,25 +129,40 @@ function formatZodError(err: z.ZodError): string {
 
 // Public Health & Config
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, storage: IS_POSTGRES ? 'postgres' : 'sqlite' });
 });
 
-app.get('/api/config', (_req, res) => {
-  res.json(getSymposiumConfig());
+app.get('/api/config', async (_req, res) => {
+  try {
+    res.json(await getSymposiumConfig());
+  } catch (err) {
+    console.error('Config load error:', err);
+    res.status(500).json({ error: 'Unable to load symposium configuration.' });
+  }
 });
 
 // Public Events
-app.get('/api/events', (_req, res) => {
-  res.json({ events: getAllEvents() });
+app.get('/api/events', async (_req, res) => {
+  try {
+    res.json({ events: await getAllEvents() });
+  } catch (err) {
+    console.error('Events load error:', err);
+    res.status(500).json({ error: 'Unable to load symposium events.' });
+  }
 });
 
-app.get('/api/events/:idOrSlug', (req, res) => {
-  const event = getEventByIdOrSlug(req.params.idOrSlug);
-  if (!event) {
-    res.status(404).json({ error: 'Event not found.' });
-    return;
+app.get('/api/events/:idOrSlug', async (req, res) => {
+  try {
+    const event = await getEventByIdOrSlug(req.params.idOrSlug);
+    if (!event) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    res.json({ event });
+  } catch (err) {
+    console.error('Event detail error:', err);
+    res.status(500).json({ error: 'Unable to load event details.' });
   }
-  res.json({ event });
 });
 
 // Public Registration Submission
@@ -163,7 +174,7 @@ app.post('/api/registrations', async (req, res) => {
   }
 
   try {
-    const registration = createRegistration({
+    const registration = await createRegistration({
       ...parsed.data,
       teamName: parsed.data.teamName ?? null,
     });
@@ -188,17 +199,22 @@ app.post('/api/registrations/lookup', async (req, res) => {
     return;
   }
 
-  const registration = getRegistrationByCode(parsed.data.registrationCode);
-  if (!registration || registration.email !== parsed.data.email.trim().toLowerCase()) {
-    res.status(404).json({
-      error: 'No registration found matching that Registration ID and email address.',
-    });
-    return;
-  }
+  try {
+    const registration = await getRegistrationByCode(parsed.data.registrationCode);
+    if (!registration || registration.email !== parsed.data.email.trim().toLowerCase()) {
+      res.status(404).json({
+        error: 'No registration found matching that Registration ID and email address.',
+      });
+      return;
+    }
 
-  const qrDataUrl = await generateQrDataUrl(registration.registrationCode);
-  const downloadToken = issuePassDownloadToken(registration.registrationCode);
-  res.json({ registration, qrDataUrl, downloadToken });
+    const qrDataUrl = await generateQrDataUrl(registration.registrationCode);
+    const downloadToken = issuePassDownloadToken(registration.registrationCode);
+    res.json({ registration, qrDataUrl, downloadToken });
+  } catch (err) {
+    console.error('Lookup error:', err);
+    res.status(500).json({ error: 'Unable to verify registration pass.' });
+  }
 });
 
 // Protected PDF Download (via signed pass token OR admin Bearer token)
@@ -218,14 +234,14 @@ app.get('/api/registrations/:code/pdf', async (req, res) => {
     return;
   }
 
-  const registration = getRegistrationByCode(code);
-  if (!registration) {
-    res.status(404).json({ error: 'Registration record not found.' });
-    return;
-  }
-
   try {
-    const config = getSymposiumConfig();
+    const registration = await getRegistrationByCode(code);
+    if (!registration) {
+      res.status(404).json({ error: 'Registration record not found.' });
+      return;
+    }
+
+    const config = await getSymposiumConfig();
     const pdfBuffer = await generateRegistrationPassPdf(registration, config);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
@@ -241,11 +257,16 @@ app.get('/api/registrations/:code/pdf', async (req, res) => {
 });
 
 // Admin Auth Routes
-app.get('/api/admin/auth/status', (_req, res) => {
-  res.json(getAdminAuthStatus());
+app.get('/api/admin/auth/status', async (_req, res) => {
+  try {
+    res.json(await getAdminAuthStatus());
+  } catch (err) {
+    console.error('Admin auth status error:', err);
+    res.status(500).json({ error: 'Unable to check administrator status.' });
+  }
 });
 
-app.post('/api/admin/auth/setup', (req, res) => {
+app.post('/api/admin/auth/setup', async (req, res) => {
   const parsed = adminAuthSetupSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: formatZodError(parsed.error) });
@@ -253,7 +274,7 @@ app.post('/api/admin/auth/setup', (req, res) => {
   }
 
   try {
-    const user = setupFirstAdmin(parsed.data.name, parsed.data.email, parsed.data.password);
+    const user = await setupFirstAdmin(parsed.data.name, parsed.data.email, parsed.data.password);
     const token = issueAdminToken(user);
     res.status(201).json({ token, user });
   } catch (err) {
@@ -267,29 +288,39 @@ app.post('/api/admin/auth/setup', (req, res) => {
   }
 });
 
-app.post('/api/admin/auth/login', (req, res) => {
+app.post('/api/admin/auth/login', async (req, res) => {
   const parsed = adminLoginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: formatZodError(parsed.error) });
     return;
   }
 
-  const user = authenticateAdmin(parsed.data.email, parsed.data.password);
-  if (!user) {
-    res.status(401).json({ error: 'Invalid administrator email or password.' });
-    return;
-  }
+  try {
+    const user = await authenticateAdmin(parsed.data.email, parsed.data.password);
+    if (!user) {
+      res.status(401).json({ error: 'Invalid administrator email or password.' });
+      return;
+    }
 
-  const token = issueAdminToken(user);
-  res.json({ token, user });
+    const token = issueAdminToken(user);
+    res.json({ token, user });
+  } catch (err) {
+    console.error('Admin login error:', err);
+    res.status(500).json({ error: 'Unable to authenticate administrator.' });
+  }
 });
 
 // Protected Admin Dashboard Routes
-app.get('/api/admin/stats', requireAdmin, (_req, res) => {
-  res.json(getAdminStats());
+app.get('/api/admin/stats', requireAdmin, async (_req, res) => {
+  try {
+    res.json(await getAdminStats());
+  } catch (err) {
+    console.error('Admin stats error:', err);
+    res.status(500).json({ error: 'Unable to load registration statistics.' });
+  }
 });
 
-app.get('/api/admin/registrations', requireAdmin, (req, res) => {
+app.get('/api/admin/registrations', requireAdmin, async (req, res) => {
   const search = typeof req.query.search === 'string' ? req.query.search : undefined;
   const eventId =
     typeof req.query.eventId === 'string' && /^\d+$/.test(req.query.eventId)
@@ -297,10 +328,15 @@ app.get('/api/admin/registrations', requireAdmin, (req, res) => {
       : undefined;
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
 
-  res.json({ registrations: listRegistrations({ search, eventId, status }) });
+  try {
+    res.json({ registrations: await listRegistrations({ search, eventId, status }) });
+  } catch (err) {
+    console.error('Admin registrations list error:', err);
+    res.status(500).json({ error: 'Unable to load registrations.' });
+  }
 });
 
-app.patch('/api/admin/registrations/:code/status', requireAdmin, (req, res) => {
+app.patch('/api/admin/registrations/:code/status', requireAdmin, async (req, res) => {
   const statusSchema = z.object({
     status: z.enum(['CONFIRMED', 'CHECKED_IN', 'CANCELLED']),
   });
@@ -310,15 +346,20 @@ app.patch('/api/admin/registrations/:code/status', requireAdmin, (req, res) => {
     return;
   }
 
-  const updated = updateRegistrationStatus(req.params.code, parsed.data.status);
-  if (!updated) {
-    res.status(404).json({ error: 'Registration ID not found.' });
-    return;
+  try {
+    const updated = await updateRegistrationStatus(req.params.code, parsed.data.status);
+    if (!updated) {
+      res.status(404).json({ error: 'Registration ID not found.' });
+      return;
+    }
+    res.json({ registration: updated });
+  } catch (err) {
+    console.error('Registration status update error:', err);
+    res.status(500).json({ error: 'Unable to update registration status.' });
   }
-  res.json({ registration: updated });
 });
 
-app.post('/api/admin/events', requireAdmin, (req, res) => {
+app.post('/api/admin/events', requireAdmin, async (req, res) => {
   const parsed = upsertEventSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: formatZodError(parsed.error) });
@@ -330,11 +371,16 @@ app.post('/api/admin/events', requireAdmin, (req, res) => {
     return;
   }
 
-  const created = createEvent(parsed.data);
-  res.status(201).json({ event: created });
+  try {
+    const created = await createEvent(parsed.data);
+    res.status(201).json({ event: created });
+  } catch (err) {
+    console.error('Create event error:', err);
+    res.status(500).json({ error: 'Unable to create event.' });
+  }
 });
 
-app.patch('/api/admin/events/:id', requireAdmin, (req, res) => {
+app.patch('/api/admin/events/:id', requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: 'Invalid event ID.' });
@@ -357,25 +403,37 @@ app.patch('/api/admin/events/:id', requireAdmin, (req, res) => {
     return;
   }
 
-  const updated = updateEvent(id, parsed.data);
-  if (!updated) {
-    res.status(404).json({ error: 'Event not found.' });
-    return;
+  try {
+    const updated = await updateEvent(id, parsed.data);
+    if (!updated) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    res.json({ event: updated });
+  } catch (err) {
+    console.error('Update event error:', err);
+    res.status(500).json({ error: 'Unable to update event.' });
   }
-  res.json({ event: updated });
 });
 
-app.patch('/api/admin/config', requireAdmin, (req, res) => {
+app.patch('/api/admin/config', requireAdmin, async (req, res) => {
   const parsed = updateConfigSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: formatZodError(parsed.error) });
     return;
   }
-  const config = updateSymposiumConfig(parsed.data);
-  res.json({ config });
+  try {
+    const config = await updateSymposiumConfig(parsed.data);
+    res.json({ config });
+  } catch (err) {
+    console.error('Config update error:', err);
+    res.status(500).json({ error: 'Unable to update symposium settings.' });
+  }
 });
 
 async function startServer(): Promise<void> {
+  await initializeDatabase();
+
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
@@ -404,7 +462,9 @@ async function startServer(): Promise<void> {
 
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
-    console.log(`SympoFest server running at http://localhost:${port}`);
+    console.log(
+      `SympoFest server running at http://localhost:${port} (${IS_POSTGRES ? 'PostgreSQL' : 'SQLite'})`,
+    );
   });
 }
 

@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { db } from './db.ts';
+import {
+  createFirstAdminRecordDb,
+  findAdminByEmailDb,
+  getAdminSummaryDb,
+} from './db.ts';
 import type { AdminAuthStatus, AdminUser } from '../src/types/symposium.ts';
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
@@ -32,63 +36,45 @@ function timingSafeStringCompare(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
-export function getAdminAuthStatus(): AdminAuthStatus {
+export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
   const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
   const envPasscodeConfigured = envPasscode.length > 0;
-  const countRow = db.prepare(`SELECT COUNT(*) AS count FROM administrators`).get() as {
-    count: number;
-  };
-  const firstAdmin = db
-    .prepare(`SELECT email FROM administrators ORDER BY id ASC LIMIT 1`)
-    .get() as { email: string } | undefined;
+  const summary = await getAdminSummaryDb();
 
   return {
-    needsSetup: !envPasscodeConfigured && countRow.count === 0,
+    needsSetup: !envPasscodeConfigured && summary.count === 0,
     envPasscodeConfigured,
     adminEmailHint: envPasscodeConfigured
       ? process.env.ADMIN_EMAIL?.trim() || 'admin@silverton.edu.in'
-      : firstAdmin?.email || null,
+      : summary.firstEmail,
   };
 }
 
-export function setupFirstAdmin(name: string, email: string, password: string): AdminUser {
+export async function setupFirstAdmin(
+  name: string,
+  email: string,
+  password: string,
+): Promise<AdminUser> {
+  const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+  if (envPasscode.length > 0) {
+    throw new Error('ENV_PASSCODE_ACTIVE');
+  }
   const normalizedEmail = email.trim().toLowerCase();
-  const tx = db.transaction(() => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
-    if (envPasscode.length > 0) {
-      throw new Error('ENV_PASSCODE_ACTIVE');
-    }
-    const countRow = db.prepare(`SELECT COUNT(*) AS count FROM administrators`).get() as {
-      count: number;
-    };
-    if (countRow.count > 0) {
-      throw new Error('ADMIN_ALREADY_CLAIMED');
-    }
-
-    const passwordHash = hashPassword(password);
-    const result = db
-      .prepare(
-        `INSERT INTO administrators (name, email, password_hash, role) VALUES (?, ?, ?, 'super_admin')`,
-      )
-      .run(name.trim(), normalizedEmail, passwordHash);
-
-    return {
-      id: Number(result.lastInsertRowid),
-      name: name.trim(),
-      email: normalizedEmail,
-      role: 'super_admin',
-    };
-  });
-
-  return tx.immediate();
+  const passwordHash = hashPassword(password);
+  return createFirstAdminRecordDb(name.trim(), normalizedEmail, passwordHash);
 }
 
-export function authenticateAdmin(email: string, password: string): AdminUser | null {
+export async function authenticateAdmin(
+  email: string,
+  password: string,
+): Promise<AdminUser | null> {
   const normalizedEmail = email.trim().toLowerCase();
   const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
 
   if (envPasscode.length > 0) {
-    const configuredEmail = (process.env.ADMIN_EMAIL?.trim() || 'admin@silverton.edu.in').toLowerCase();
+    const configuredEmail = (
+      process.env.ADMIN_EMAIL?.trim() || 'admin@silverton.edu.in'
+    ).toLowerCase();
     if (
       timingSafeStringCompare(normalizedEmail, configuredEmail) &&
       timingSafeStringCompare(password, envPasscode)
@@ -103,12 +89,7 @@ export function authenticateAdmin(email: string, password: string): AdminUser | 
     return null;
   }
 
-  const row = db
-    .prepare(`SELECT id, name, email, password_hash, role FROM administrators WHERE email = ?`)
-    .get(normalizedEmail) as
-    | { id: number; name: string; email: string; password_hash: string; role: string }
-    | undefined;
-
+  const row = await findAdminByEmailDb(normalizedEmail);
   if (!row) return null;
   if (!verifyPassword(password, row.password_hash)) return null;
 

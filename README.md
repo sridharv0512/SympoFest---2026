@@ -38,9 +38,10 @@ Copy `.env.example` to `.env` and adjust as needed:
 cp .env.example .env
 ```
 
+- `DATABASE_URL` — Optional hosted PostgreSQL URL (e.g., free Neon or Supabase database) for permanent cloud persistence. If unset, uses local SQLite.
 - `ADMIN_EMAIL` — Optional administrator email when using `ADMIN_PASSCODE` (default: `admin@silverton.edu.in`)
 - `ADMIN_PASSCODE` — Optional pre-configured administrator passcode (leave unset to use the one-time Admin Setup form on first launch)
-- `SYMPOSIUM_DATABASE_PATH` — Optional path for SQLite database (default: `./data/sympofest.db`)
+- `SYMPOSIUM_DATABASE_PATH` — Optional path for SQLite database when `DATABASE_URL` is unset (default: `./data/sympofest.db`)
 - `SYMPOSIUM_TARGET_DATE` — Optional ISO-8601 target date/time for the homepage countdown
 
 ## Running Locally
@@ -57,19 +58,20 @@ npm run build
 NODE_ENV=production npm start
 ```
 
-## Deploying on Render
+## Deploying on Render (Permanent Data on Free Tier)
 
-1. Create a new **Web Service** on Render connected to this repository (Runtime: **Node**).
-2. Set the build and start commands:
+1. Create a free PostgreSQL database on **Neon** (`neon.tech`) or **Supabase** (`supabase.com`) and copy its connection string (`DATABASE_URL`).
+2. Create a new **Web Service** on Render connected to this repository (Runtime: **Node**).
+3. Set the build and start commands:
    - **Build Command**: `npm install --include=dev && npm run build`
    - **Start Command**: `npm start`
    - **Health Check Path**: `/api/health`
-3. Add environment variables in Render (**Environment** tab):
+4. Add environment variables in Render (**Environment** tab):
    - `NODE_ENV` = `production`
+   - `DATABASE_URL` = *(your Neon/Supabase PostgreSQL connection string)*
    - `ADMIN_EMAIL` = `admin@silverton.edu.in`
    - `ADMIN_PASSCODE` = *(your chosen strong admin password)*
    - `SESSION_SECRET` = *(a random 32+ character string)*
-   - `SYMPOSIUM_DATABASE_PATH` = `/var/data/sympofest.db` *(if using a Render Persistent Disk mounted at `/var/data`; omit to use `./data/sympofest.db`)*
 
 ## Institution Contact
 
