@@ -57,6 +57,20 @@ npm run build
 NODE_ENV=production npm start
 ```
 
+## Deploying on Render
+
+1. Create a new **Web Service** on Render connected to this repository (Runtime: **Node**).
+2. Set the build and start commands:
+   - **Build Command**: `npm install --include=dev && npm run build`
+   - **Start Command**: `npm start`
+   - **Health Check Path**: `/api/health`
+3. Add environment variables in Render (**Environment** tab):
+   - `NODE_ENV` = `production`
+   - `ADMIN_EMAIL` = `admin@silverton.edu.in`
+   - `ADMIN_PASSCODE` = *(your chosen strong admin password)*
+   - `SESSION_SECRET` = *(a random 32+ character string)*
+   - `SYMPOSIUM_DATABASE_PATH` = `/var/data/sympofest.db` *(if using a Render Persistent Disk mounted at `/var/data`; omit to use `./data/sympofest.db`)*
+
 ## Institution Contact
 
 - **College**: Silverton Institute of Technology
