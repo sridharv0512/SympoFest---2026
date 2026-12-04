@@ -3,7 +3,9 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   createFirstAdminRecordDb,
   findAdminByEmailDb,
+  findAdminByIdDb,
   getAdminSummaryDb,
+  updateAdminPasswordHashDb,
 } from './db.ts';
 import type { AdminAuthStatus, AdminUser } from '../src/types/symposium.ts';
 
@@ -99,6 +101,33 @@ export async function authenticateAdmin(
     email: row.email,
     role: row.role,
   };
+}
+
+export async function changeAdminPassword(
+  adminId: number,
+  currentPassword: string,
+  newPassword: string,
+): Promise<{
+  ok: boolean;
+  reason?: 'ENV_PASSCODE_ACTIVE' | 'NOT_FOUND' | 'INVALID_CURRENT_PASSWORD';
+}> {
+  const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+  if (envPasscode.length > 0) {
+    return { ok: false, reason: 'ENV_PASSCODE_ACTIVE' };
+  }
+
+  const row = await findAdminByIdDb(adminId);
+  if (!row) {
+    return { ok: false, reason: 'NOT_FOUND' };
+  }
+
+  if (!verifyPassword(currentPassword, row.password_hash)) {
+    return { ok: false, reason: 'INVALID_CURRENT_PASSWORD' };
+  }
+
+  const nextHash = hashPassword(newPassword);
+  const updated = await updateAdminPasswordHashDb(row.id, nextHash);
+  return updated ? { ok: true } : { ok: false, reason: 'NOT_FOUND' };
 }
 
 interface AdminTokenPayload {

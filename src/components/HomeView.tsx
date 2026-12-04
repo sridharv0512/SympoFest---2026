@@ -55,7 +55,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
                 >
                   SympoFest 2026: Engineering, Security &amp; Live Prototypes
                 </h1>
-                <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
+                <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl text-justify hyphens-auto">
                   Two days of collegiate engineering sprints, a 24-hour flagship hackathon, and a live Capture the Flag &amp; Bug Bounty arena. Register once to receive your permanent <span className="font-mono text-[#FFC857]">SYMP-2026</span> pass with instant QR-verified PDF confirmation.
                 </p>
               </div>
@@ -149,7 +149,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
             >
               Flagship Tracks &amp; Curated Competitions
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed text-justify hyphens-auto">
               Select a track to inspect participation rules, team size limits, and live seat availability before registering.
             </p>
           </div>
@@ -243,7 +243,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
                         {event.title}
                       </h3>
 
-                      <p className="text-sm text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed text-justify hyphens-auto">
                         {event.shortDescription}
                       </p>
                     </div>
@@ -300,7 +300,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
               <h2 className="font-display text-2xl font-bold text-[#0B1F3A] tracking-tight">
                 Instant Registration &amp; QR Pass Verification
               </h2>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-slate-600 text-justify hyphens-auto">
                 Every verified registration receives a permanent identifier and downloadable official pass.
               </p>
             </div>
@@ -319,7 +319,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
               <h3 className="font-display text-lg font-bold text-[#0B1F3A]">
                 01. Choose Your Track
               </h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
+              <p className="text-sm text-slate-600 leading-relaxed text-justify hyphens-auto">
                 Review event rules, team size guidelines, and live remaining seats across our 24-Hour Hackathon, CTF &amp; Bug Bounty, or specialist tracks.
               </p>
             </div>
@@ -327,7 +327,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
               <h3 className="font-display text-lg font-bold text-[#0B1F3A]">
                 02. Receive Unique ID
               </h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
+              <p className="text-sm text-slate-600 leading-relaxed text-justify hyphens-auto">
                 Submit participant and team details once. Our server atomically assigns a permanent <span className="font-mono text-[#0B1F3A]">SYMP-2026-0001</span> format identifier and blocks duplicate entries.
               </p>
             </div>
@@ -335,7 +335,7 @@ export function HomeView({ config, events, loading, onNavigate }: HomeViewProps)
               <h3 className="font-display text-lg font-bold text-[#0B1F3A]">
                 03. Download PDF Pass
               </h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
+              <p className="text-sm text-slate-600 leading-relaxed text-justify hyphens-auto">
                 Download your Silverton Institute of Technology PDF confirmation pass with embedded QR code immediately, or re-download anytime via Pass Lookup.
               </p>
             </div>

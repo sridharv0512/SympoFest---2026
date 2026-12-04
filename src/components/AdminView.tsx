@@ -14,18 +14,23 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  changeAdminPassword,
   createAdminEvent,
+  deleteAdminEvent,
+  deleteAdminRegistration,
   downloadPassPdf,
   fetchAdminAuthStatus,
   fetchAdminRegistrations,
   fetchAdminStats,
   loginAdmin,
+  resetAdminRegistrations,
   setupAdminAccount,
   updateAdminConfig,
   updateAdminEvent,
@@ -81,10 +86,16 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
   const [eventFilter, setEventFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [inspectReg, setInspectReg] = useState<RegistrationRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RegistrationRecord | null>(null);
+  const [deletingReg, setDeletingReg] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resettingAll, setResettingAll] = useState(false);
 
   // Event modal state
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<SymposiumEvent | null>(null);
+  const [deleteEventTarget, setDeleteEventTarget] = useState<SymposiumEvent | null>(null);
+  const [deletingEvent, setDeletingEvent] = useState(false);
   const [eventForm, setEventForm] = useState<{
     title: string;
     category: string;
@@ -132,6 +143,13 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
     announcementText: config.announcementText,
   });
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Change password state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
     setSettingsForm({
@@ -273,6 +291,41 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
       await downloadPassPdf(code, { adminToken });
     } catch (err) {
       setWorkspaceError(err instanceof Error ? err.message : 'Failed to download PDF pass.');
+    }
+  };
+
+  const handleConfirmDeleteRegistration = async () => {
+    if (!adminToken || !deleteTarget) return;
+    setDeletingReg(true);
+    setWorkspaceError(null);
+    try {
+      await deleteAdminRegistration(adminToken, deleteTarget.registrationCode);
+      const removedCode = deleteTarget.registrationCode;
+      setDeleteTarget(null);
+      await loadWorkspaceData();
+      onDataUpdated();
+      showToast(`Deleted registration ${removedCode}`);
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : 'Failed to delete registration.');
+    } finally {
+      setDeletingReg(false);
+    }
+  };
+
+  const handleConfirmResetAll = async () => {
+    if (!adminToken) return;
+    setResettingAll(true);
+    setWorkspaceError(null);
+    try {
+      const res = await resetAdminRegistrations(adminToken);
+      setResetConfirmOpen(false);
+      await loadWorkspaceData();
+      onDataUpdated();
+      showToast(`Cleared ${res.deletedCount} registration(s) · Reset ID to SYMP-2026-0001`);
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : 'Failed to reset registrations.');
+    } finally {
+      setResettingAll(false);
     }
   };
 
@@ -438,6 +491,28 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
     }
   };
 
+  const handleConfirmDeleteEvent = async () => {
+    if (!adminToken || !deleteEventTarget) return;
+    setDeletingEvent(true);
+    setWorkspaceError(null);
+    try {
+      const removedTitle = deleteEventTarget.title;
+      const res = await deleteAdminEvent(adminToken, deleteEventTarget.id);
+      setDeleteEventTarget(null);
+      onDataUpdated();
+      await loadWorkspaceData();
+      showToast(
+        res.deletedRegistrationsCount > 0
+          ? `Deleted "${removedTitle}" and ${res.deletedRegistrationsCount} registration(s)`
+          : `Deleted "${removedTitle}"`,
+      );
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : 'Failed to delete event.');
+    } finally {
+      setDeletingEvent(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminToken) return;
@@ -451,6 +526,43 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
       setWorkspaceError(err instanceof Error ? err.message : 'Unable to update settings.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken) return;
+    setPasswordError(null);
+
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError('New password must be different from your current password.');
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      await changeAdminPassword(adminToken, {
+        currentPassword,
+        newPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      showToast('Administrator password updated');
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : 'Unable to update administrator password.',
+      );
+    } finally {
+      setChangingPassword(false);
     }
   };
 
@@ -876,15 +988,26 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
                     </select>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={registrations.length === 0}
-                    onClick={handleExportCsv}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0B1F3A] bg-[#F5A623] hover:bg-[#FFC857] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-                    <span>Export CSV</span>
-                  </button>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={registrations.length === 0}
+                      onClick={handleExportCsv}
+                      className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0B1F3A] bg-[#F5A623] hover:bg-[#FFC857] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                      <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={(stats?.totalRegistrations ?? registrations.length) === 0}
+                      onClick={() => setResetConfirmOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reset All</span>
+                    </button>
+                  </div>
                 </div>
 
                 {registrations.length === 0 ? (
@@ -948,12 +1071,12 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
                                 <option value="CANCELLED">Cancelled</option>
                               </select>
                             </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
+                            <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
                               {reg.teamMembers.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={() => setInspectReg(reg)}
-                                  className="text-xs font-semibold text-slate-700 hover:text-[#0B1F3A] underline underline-offset-4 cursor-pointer"
+                                  className="text-xs font-semibold text-slate-700 hover:text-[#0B1F3A] underline underline-offset-4 cursor-pointer mr-1"
                                 >
                                   Roster
                                 </button>
@@ -965,6 +1088,15 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
                               >
                                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>PDF</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete registration ${reg.registrationCode}`}
+                                onClick={() => setDeleteTarget(reg)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Delete</span>
                               </button>
                             </td>
                           </tr>
@@ -998,144 +1130,268 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
                   </button>
                 </div>
 
-                <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl">
-                  {events.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                {events.length === 0 ? (
+                  <div className="border border-slate-200 rounded-xl p-10 text-center space-y-3">
+                    <p className="font-display text-base font-semibold text-[#0B1F3A]">
+                      No symposium events configured
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      Create an event to open participant registrations on the portal.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openCreateEventModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0B1F3A] bg-[#F5A623] hover:bg-[#FFC857] rounded-lg transition-colors cursor-pointer"
                     >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-                          <span className="font-semibold text-[#0B1F3A]">{ev.category}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">
-                            {ev.registeredCount} / {ev.maxCapacity} registered
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            className={`font-semibold ${
-                              ev.registrationOpen ? 'text-emerald-700' : 'text-red-700'
-                            }`}
-                          >
-                            {ev.registrationOpen ? 'Registration Open' : 'Closed'}
-                          </span>
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>Create Event</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl">
+                    {events.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                            <span className="font-semibold text-[#0B1F3A]">{ev.category}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {ev.registeredCount} / {ev.maxCapacity} registered
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-semibold ${
+                                ev.registrationOpen ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            >
+                              {ev.registrationOpen ? 'Registration Open' : 'Closed'}
+                            </span>
+                          </div>
+                          <h3 className="font-display text-base font-bold text-[#0B1F3A]">
+                            {ev.title}
+                          </h3>
+                          <p className="text-xs text-slate-600">
+                            {ev.eventDateLabel} · {ev.timeSlot} · {ev.venue}
+                          </p>
                         </div>
-                        <h3 className="font-display text-base font-bold text-[#0B1F3A]">
-                          {ev.title}
-                        </h3>
-                        <p className="text-xs text-slate-600">
-                          {ev.eventDateLabel} · {ev.timeSlot} · {ev.venue}
-                        </p>
-                      </div>
 
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleEventOpen(ev)}
-                          className="px-3 py-1.5 text-xs font-semibold border border-slate-300 hover:border-[#0B1F3A] text-[#0B1F3A] rounded-lg transition-colors cursor-pointer"
-                        >
-                          {ev.registrationOpen ? 'Close Reg' : 'Open Reg'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditEventModal(ev)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#0B1F3A] hover:bg-[#142D4E] text-white rounded-lg transition-colors cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Edit</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleEventOpen(ev)}
+                            className="px-3 py-1.5 text-xs font-semibold border border-slate-300 hover:border-[#0B1F3A] text-[#0B1F3A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            {ev.registrationOpen ? 'Close Reg' : 'Open Reg'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditEventModal(ev)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#0B1F3A] hover:bg-[#142D4E] text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete event ${ev.title}`}
+                            onClick={() => setDeleteEventTarget(ev)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             {/* TAB 4: SYMPOSIUM SETTINGS */}
             {activeTab === 'settings' && (
-              <form onSubmit={handleSaveSettings} className="max-w-2xl space-y-5">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-[#0B1F3A]">
-                    Countdown &amp; Portal Announcements
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Update the configurable event date countdown target, venue text, and homepage announcement banner.
-                  </p>
-                </div>
+              <div className="max-w-2xl space-y-10">
+                <form onSubmit={handleSaveSettings} className="space-y-5">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-[#0B1F3A]">
+                      Countdown &amp; Portal Announcements
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Update the configurable event date countdown target, venue text, and homepage announcement banner.
+                    </p>
+                  </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="cfg-target" className="block text-xs font-semibold text-slate-700">
-                    Countdown Target ISO Timestamp *
-                  </label>
-                  <input
-                    id="cfg-target"
-                    type="text"
-                    required
-                    value={settingsForm.targetDateIso}
-                    onChange={(e) =>
-                      setSettingsForm((prev) => ({ ...prev, targetDateIso: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
-                  />
-                </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="cfg-target" className="block text-xs font-semibold text-slate-700">
+                      Countdown Target ISO Timestamp *
+                    </label>
+                    <input
+                      id="cfg-target"
+                      type="text"
+                      required
+                      value={settingsForm.targetDateIso}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, targetDateIso: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                    />
+                  </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="cfg-dates" className="block text-xs font-semibold text-slate-700">
-                    Display Dates Label *
-                  </label>
-                  <input
-                    id="cfg-dates"
-                    type="text"
-                    required
-                    value={settingsForm.eventDatesLabel}
-                    onChange={(e) =>
-                      setSettingsForm((prev) => ({ ...prev, eventDatesLabel: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
-                  />
-                </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="cfg-dates" className="block text-xs font-semibold text-slate-700">
+                      Display Dates Label *
+                    </label>
+                    <input
+                      id="cfg-dates"
+                      type="text"
+                      required
+                      value={settingsForm.eventDatesLabel}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, eventDatesLabel: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                    />
+                  </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="cfg-venue" className="block text-xs font-semibold text-slate-700">
-                    Campus Venue *
-                  </label>
-                  <input
-                    id="cfg-venue"
-                    type="text"
-                    required
-                    value={settingsForm.symposiumVenue}
-                    onChange={(e) =>
-                      setSettingsForm((prev) => ({ ...prev, symposiumVenue: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
-                  />
-                </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="cfg-venue" className="block text-xs font-semibold text-slate-700">
+                      Campus Venue *
+                    </label>
+                    <input
+                      id="cfg-venue"
+                      type="text"
+                      required
+                      value={settingsForm.symposiumVenue}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, symposiumVenue: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                    />
+                  </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="cfg-announce" className="block text-xs font-semibold text-slate-700">
-                    Homepage Announcement Banner *
-                  </label>
-                  <textarea
-                    id="cfg-announce"
-                    rows={3}
-                    required
-                    value={settingsForm.announcementText}
-                    onChange={(e) =>
-                      setSettingsForm((prev) => ({ ...prev, announcementText: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
-                  />
-                </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="cfg-announce" className="block text-xs font-semibold text-slate-700">
+                      Homepage Announcement Banner *
+                    </label>
+                    <textarea
+                      id="cfg-announce"
+                      rows={3}
+                      required
+                      value={settingsForm.announcementText}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({ ...prev, announcementText: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                    />
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-[#0B1F3A] bg-[#F5A623] hover:bg-[#FFC857] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  {savingSettings && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                  <span>{savingSettings ? 'Saving...' : 'Save Settings'}</span>
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-[#0B1F3A] bg-[#F5A623] hover:bg-[#FFC857] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {savingSettings && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                    <span>{savingSettings ? 'Saving...' : 'Save Settings'}</span>
+                  </button>
+                </form>
+
+                {/* Change Administrator Password */}
+                <div className="pt-8 border-t border-slate-200 space-y-5">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-[#0B1F3A]">
+                      Administrator Password
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Update the password used to sign in to the SympoFest Admin Portal.
+                    </p>
+                  </div>
+
+                  {authStatus?.envPasscodeConfigured ? (
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-sm text-slate-700">
+                      Your admin password is currently managed by the{' '}
+                      <span className="font-mono font-semibold text-[#0B1F3A]">ADMIN_PASSCODE</span>{' '}
+                      server environment variable. Update it in your hosting Environment settings to change the login passcode.
+                    </div>
+                  ) : (
+                    <form onSubmit={handleChangePassword} className="space-y-4">
+                      {passwordError && (
+                        <div
+                          role="alert"
+                          className="bg-red-50 border border-red-200 text-red-900 rounded-lg p-3.5 flex items-start gap-2.5 text-sm"
+                        >
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{passwordError}</span>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <label htmlFor="pwd-current" className="block text-xs font-semibold text-slate-700">
+                          Current Password *
+                        </label>
+                        <input
+                          id="pwd-current"
+                          type="password"
+                          required
+                          autoComplete="current-password"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label htmlFor="pwd-new" className="block text-xs font-semibold text-slate-700">
+                            New Password (min 8 characters) *
+                          </label>
+                          <input
+                            id="pwd-new"
+                            type="password"
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label htmlFor="pwd-confirm" className="block text-xs font-semibold text-slate-700">
+                            Confirm New Password *
+                          </label>
+                          <input
+                            id="pwd-confirm"
+                            type="password"
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={confirmNewPassword}
+                            onChange={(e) => setConfirmNewPassword(e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
+                          />
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={changingPassword}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#142D4E] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {changingPassword ? (
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <KeyRound className="w-4 h-4" aria-hidden="true" />
+                        )}
+                        <span>{changingPassword ? 'Updating...' : 'Update Password'}</span>
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -1456,6 +1712,166 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Single Registration Delete Dialog */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Delete Registration"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-xl max-w-md w-full border border-slate-200 overflow-hidden">
+            <div className="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold">Delete Registration</h3>
+              <button
+                type="button"
+                aria-label="Close confirmation"
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm text-slate-700">
+              <p>
+                Are you sure you want to permanently delete registration{' '}
+                <span className="font-mono font-bold text-[#0B1F3A]">
+                  {deleteTarget.registrationCode}
+                </span>{' '}
+                for <strong>{deleteTarget.fullName}</strong> ({deleteTarget.eventTitle})?
+              </p>
+              <p className="text-xs text-slate-500">
+                This frees up the event seat immediately and removes the pass record from the database.
+              </p>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingReg}
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingReg}
+                  onClick={handleConfirmDeleteRegistration}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {deletingReg && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                  <span>{deletingReg ? 'Deleting...' : 'Delete Registration'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Reset All Registrations Dialog */}
+      {resetConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Reset All Registrations"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-xl max-w-md w-full border border-slate-200 overflow-hidden">
+            <div className="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold">Reset All Registrations</h3>
+              <button
+                type="button"
+                aria-label="Close reset confirmation"
+                onClick={() => setResetConfirmOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm text-slate-700">
+              <p>
+                This will permanently delete <strong>all participant registrations</strong> and reset the unique ID sequence back to{' '}
+                <span className="font-mono font-bold text-[#0B1F3A]">SYMP-2026-0001</span>.
+              </p>
+              <p className="text-xs text-slate-500">
+                Your SympoFest events, schedules, settings, and administrator account will remain untouched.
+              </p>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={resettingAll}
+                  onClick={() => setResetConfirmOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={resettingAll}
+                  onClick={handleConfirmResetAll}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {resettingAll && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                  <span>{resettingAll ? 'Resetting...' : 'Clear All & Reset IDs'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Confirm Delete Event Dialog */}
+      {deleteEventTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Delete Event"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-xl max-w-md w-full border border-slate-200 overflow-hidden">
+            <div className="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold">Delete Event</h3>
+              <button
+                type="button"
+                aria-label="Close delete event confirmation"
+                onClick={() => setDeleteEventTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm text-slate-700">
+              <p>
+                Are you sure you want to permanently delete{' '}
+                <strong>{deleteEventTarget.title}</strong> ({deleteEventTarget.category})?
+              </p>
+              <p className="text-xs text-slate-500">
+                {deleteEventTarget.registeredCount > 0
+                  ? `This event currently has ${deleteEventTarget.registeredCount} active registration(s), which will also be permanently removed.`
+                  : 'This removes the event from the public symposium catalog immediately.'}
+              </p>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingEvent}
+                  onClick={() => setDeleteEventTarget(null)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingEvent}
+                  onClick={handleConfirmDeleteEvent}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {deletingEvent && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                  <span>{deletingEvent ? 'Deleting...' : 'Delete Event'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

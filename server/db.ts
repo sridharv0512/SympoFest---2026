@@ -1110,6 +1110,97 @@ export async function updateRegistrationStatus(
   return getRegistrationByCode(normalizedCode);
 }
 
+export async function deleteRegistrationByCode(registrationCode: string): Promise<boolean> {
+  const normalizedCode = registrationCode.trim().toUpperCase();
+
+  if (IS_POSTGRES) {
+    const client = await getPgPool().connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query(
+        `SELECT participant_id FROM registrations WHERE registration_code = $1`,
+        [normalizedCode],
+      );
+      if (!existing.rows[0]) {
+        await client.query('COMMIT');
+        return false;
+      }
+      const participantId = Number(existing.rows[0].participant_id);
+      await client.query(`DELETE FROM registrations WHERE registration_code = $1`, [
+        normalizedCode,
+      ]);
+      const rem = await client.query(
+        `SELECT COUNT(*)::int AS count FROM registrations WHERE participant_id = $1`,
+        [participantId],
+      );
+      if (Number(rem.rows[0]?.count ?? 0) === 0) {
+        await client.query(`DELETE FROM participants WHERE id = $1`, [participantId]);
+      }
+      await client.query('COMMIT');
+      return true;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const db = getSqliteDb();
+  const tx = db.transaction(() => {
+    const existing = db
+      .prepare(`SELECT participant_id FROM registrations WHERE registration_code = ?`)
+      .get(normalizedCode) as { participant_id: number } | undefined;
+    if (!existing) return false;
+    db.prepare(`DELETE FROM registrations WHERE registration_code = ?`).run(normalizedCode);
+    const rem = db
+      .prepare(`SELECT COUNT(*) AS count FROM registrations WHERE participant_id = ?`)
+      .get(existing.participant_id) as { count: number };
+    if (rem.count === 0) {
+      db.prepare(`DELETE FROM participants WHERE id = ?`).run(existing.participant_id);
+    }
+    return true;
+  });
+
+  return tx.immediate();
+}
+
+export async function resetAllRegistrations(): Promise<number> {
+  if (IS_POSTGRES) {
+    const client = await getPgPool().connect();
+    try {
+      await client.query('BEGIN');
+      const countRes = await client.query(`SELECT COUNT(*)::int AS count FROM registrations`);
+      const deletedCount = Number(countRes.rows[0]?.count ?? 0);
+      await client.query(`DELETE FROM registrations`);
+      await client.query(`DELETE FROM participants`);
+      await client.query(
+        `INSERT INTO registration_sequences (year, last_number) VALUES (2026, 0) ON CONFLICT (year) DO UPDATE SET last_number = 0`,
+      );
+      await client.query('COMMIT');
+      return deletedCount;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const db = getSqliteDb();
+  const tx = db.transaction(() => {
+    const countRow = db.prepare(`SELECT COUNT(*) AS count FROM registrations`).get() as {
+      count: number;
+    };
+    db.prepare(`DELETE FROM registrations`).run();
+    db.prepare(`DELETE FROM participants`).run();
+    db.prepare(`INSERT OR REPLACE INTO registration_sequences (year, last_number) VALUES (2026, 0)`).run();
+    return countRow.count;
+  });
+
+  return tx.immediate();
+}
+
 export interface UpsertEventInput {
   title: string;
   category: string;
@@ -1266,6 +1357,88 @@ export async function updateEvent(
   return getEventByIdOrSlug(eventId);
 }
 
+export async function deleteEventById(
+  eventId: number,
+): Promise<{ deleted: boolean; deletedRegistrationsCount: number }> {
+  if (IS_POSTGRES) {
+    const client = await getPgPool().connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query(`SELECT id FROM events WHERE id = $1 FOR UPDATE`, [
+        eventId,
+      ]);
+      if (!existing.rows[0]) {
+        await client.query('COMMIT');
+        return { deleted: false, deletedRegistrationsCount: 0 };
+      }
+
+      const affectedParts = await client.query(
+        `SELECT DISTINCT participant_id FROM registrations WHERE event_id = $1`,
+        [eventId],
+      );
+      const participantIds = affectedParts.rows.map((r) => Number(r.participant_id));
+
+      const delRegs = await client.query(`DELETE FROM registrations WHERE event_id = $1`, [
+        eventId,
+      ]);
+      const deletedRegistrationsCount = delRegs.rowCount ?? 0;
+
+      await client.query(`DELETE FROM events WHERE id = $1`, [eventId]);
+
+      if (participantIds.length > 0) {
+        await client.query(
+          `
+          DELETE FROM participants
+          WHERE id = ANY($1::int[])
+            AND NOT EXISTS (
+              SELECT 1 FROM registrations r WHERE r.participant_id = participants.id
+            )
+        `,
+          [participantIds],
+        );
+      }
+
+      await client.query('COMMIT');
+      return { deleted: true, deletedRegistrationsCount };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const db = getSqliteDb();
+  const tx = db.transaction(() => {
+    const existing = db.prepare(`SELECT id FROM events WHERE id = ?`).get(eventId) as
+      | { id: number }
+      | undefined;
+    if (!existing) {
+      return { deleted: false, deletedRegistrationsCount: 0 };
+    }
+
+    const affectedParts = db
+      .prepare(`SELECT DISTINCT participant_id FROM registrations WHERE event_id = ?`)
+      .all(eventId) as Array<{ participant_id: number }>;
+
+    const delRegs = db.prepare(`DELETE FROM registrations WHERE event_id = ?`).run(eventId);
+    db.prepare(`DELETE FROM events WHERE id = ?`).run(eventId);
+
+    for (const row of affectedParts) {
+      const rem = db
+        .prepare(`SELECT COUNT(*) AS count FROM registrations WHERE participant_id = ?`)
+        .get(row.participant_id) as { count: number };
+      if (rem.count === 0) {
+        db.prepare(`DELETE FROM participants WHERE id = ?`).run(row.participant_id);
+      }
+    }
+
+    return { deleted: true, deletedRegistrationsCount: delRegs.changes };
+  });
+
+  return tx.immediate();
+}
+
 export async function getAdminStats(): Promise<AdminStats> {
   const [events, totalRow, allRegs] = await Promise.all([
     getAllEvents(),
@@ -1398,4 +1571,32 @@ export async function findAdminByEmailDb(normalizedEmail: string): Promise<{
     normalizedEmail,
   ]);
   return row || null;
+}
+
+export async function findAdminByIdDb(adminId: number): Promise<{
+  id: number;
+  name: string;
+  email: string;
+  password_hash: string;
+  role: string;
+} | null> {
+  const row = await dbGet<{
+    id: number;
+    name: string;
+    email: string;
+    password_hash: string;
+    role: string;
+  }>(`SELECT id, name, email, password_hash, role FROM administrators WHERE id = ?`, [adminId]);
+  return row || null;
+}
+
+export async function updateAdminPasswordHashDb(
+  adminId: number,
+  passwordHash: string,
+): Promise<boolean> {
+  const res = await dbRun(`UPDATE administrators SET password_hash = ? WHERE id = ?`, [
+    passwordHash,
+    adminId,
+  ]);
+  return res.changes > 0;
 }

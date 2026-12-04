@@ -231,7 +231,7 @@ export function RegistrationView({
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B1F3A] tracking-tight">
           Participant &amp; Team Registration
         </h1>
-        <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
+        <p className="text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed text-justify hyphens-auto">
           Complete the form below to receive a unique <span className="font-mono text-[#0B1F3A]">SYMP-2026</span> pass ID and downloadable QR-coded PDF confirmation.
         </p>
       </div>
@@ -406,7 +406,7 @@ export function RegistrationView({
                   <h2 className="font-display text-base font-bold text-[#0B1F3A]">
                     Team Details
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 text-justify hyphens-auto">
                     {selectedEvent.title} allows {selectedEvent.minTeamSize} to {selectedEvent.maxTeamSize} total members (including you as Team Lead).
                   </p>
                 </div>
@@ -561,7 +561,7 @@ export function RegistrationView({
             <h3 className="font-display text-sm font-bold text-[#0B1F3A]">
               Already Registered?
             </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 leading-relaxed text-justify hyphens-auto">
               Use your <span className="font-mono text-[#0B1F3A]">SYMP-2026</span> ID and email on the Pass Lookup page to view your QR pass or re-download your PDF confirmation.
             </p>
             <button

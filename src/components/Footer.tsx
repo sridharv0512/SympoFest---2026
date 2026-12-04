@@ -21,7 +21,7 @@ export function Footer({ config, onNavigate }: FooterProps) {
             <p className="font-display text-xl font-bold text-white tracking-tight">
               SympoFest
             </p>
-            <p className="text-sm text-slate-300 leading-relaxed max-w-md">
+            <p className="text-sm text-slate-300 leading-relaxed max-w-md text-justify hyphens-auto">
               Annual technical symposium hosted by {collegeName}, bringing together student engineers, security researchers, and builders across South India.
             </p>
           </div>

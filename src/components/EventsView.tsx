@@ -37,7 +37,7 @@ export function EventsListView({ events, loading, onNavigate }: EventsListViewPr
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B1F3A] tracking-tight">
           Symposium Events Directory
         </h1>
-        <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
+        <p className="text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed text-justify hyphens-auto">
           Inspect full schedules, participation guidelines, and real-time registration capacity for every SympoFest technical event.
         </p>
 
@@ -147,7 +147,7 @@ export function EventsListView({ events, loading, onNavigate }: EventsListViewPr
                     <h2 className="font-display text-xl font-bold text-[#0B1F3A]">
                       {event.title}
                     </h2>
-                    <p className="text-sm text-slate-600 leading-relaxed">
+                    <p className="text-sm text-slate-600 leading-relaxed text-justify hyphens-auto">
                       {event.shortDescription}
                     </p>
                   </div>
@@ -231,8 +231,8 @@ export function EventDetailView({ event, loading, onNavigate }: EventDetailViewP
   const canRegister = event.registrationOpen && !isFull;
   const teamLabel = event.isTeamEvent
     ? event.minTeamSize === event.maxTeamSize
-      ? `${event.minTeamSize} Members per Team`
-      : `${event.minTeamSize}–${event.maxTeamSize} Members per Team`
+      ? `${event.minTeamSize} Members Per Team`
+      : `${event.minTeamSize}–${event.maxTeamSize} Members Per Team`
     : 'Individual Participation';
 
   return (
@@ -272,7 +272,7 @@ export function EventDetailView({ event, loading, onNavigate }: EventDetailViewP
                 {event.title}
               </h1>
 
-              <p className="text-base text-slate-200 leading-relaxed max-w-2xl">
+              <p className="text-base text-slate-200 leading-relaxed max-w-2xl text-justify hyphens-auto">
                 {event.tagline}
               </p>
             </div>
@@ -354,7 +354,7 @@ export function EventDetailView({ event, loading, onNavigate }: EventDetailViewP
             <h2 className="font-display text-xl font-bold text-[#0B1F3A]">
               Event Overview
             </h2>
-            <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-700 leading-relaxed text-justify hyphens-auto">
               {event.fullDescription}
             </p>
           </div>
@@ -370,7 +370,7 @@ export function EventDetailView({ event, loading, onNavigate }: EventDetailViewP
                     className="w-4 h-4 text-[#F5A623] mt-1 shrink-0"
                     aria-hidden="true"
                   />
-                  <span>{rule}</span>
+                  <span className="text-justify hyphens-auto">{rule}</span>
                 </li>
               ))}
             </ul>

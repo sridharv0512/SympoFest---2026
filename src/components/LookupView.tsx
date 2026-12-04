@@ -50,7 +50,7 @@ export function LookupView({ config, initialCode }: LookupViewProps) {
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B1F3A] tracking-tight">
           Registration ID Lookup
         </h1>
-        <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
+        <p className="text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed text-justify hyphens-auto">
           Enter your permanent <span className="font-mono text-[#0B1F3A]">SYMP-2026-XXXX</span> registration ID and registered email address to inspect your QR pass or re-download your PDF confirmation.
         </p>
       </div>

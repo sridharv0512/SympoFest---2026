@@ -144,6 +144,17 @@ export function loginAdmin(payload: {
   });
 }
 
+export function changeAdminPassword(
+  token: string,
+  payload: { currentPassword: string; newPassword: string },
+): Promise<{ updated: boolean }> {
+  return requestJson<{ updated: boolean }>('/api/admin/auth/change-password', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchAdminStats(token: string): Promise<AdminStats> {
   return requestJson<AdminStats>('/api/admin/stats', {
     headers: { Authorization: `Bearer ${token}` },
@@ -179,6 +190,31 @@ export function updateAdminRegistrationStatus(
       method: 'PATCH',
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ status }),
+    },
+  );
+}
+
+export function deleteAdminRegistration(
+  token: string,
+  code: string,
+): Promise<{ deleted: boolean; registrationCode: string }> {
+  return requestJson<{ deleted: boolean; registrationCode: string }>(
+    `/api/admin/registrations/${encodeURIComponent(code)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+}
+
+export function resetAdminRegistrations(
+  token: string,
+): Promise<{ reset: boolean; deletedCount: number }> {
+  return requestJson<{ reset: boolean; deletedCount: number }>(
+    '/api/admin/registrations/reset',
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
     },
   );
 }
@@ -225,6 +261,19 @@ export function updateAdminEvent(
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
   });
+}
+
+export function deleteAdminEvent(
+  token: string,
+  eventId: number,
+): Promise<{ deleted: boolean; eventId: number; deletedRegistrationsCount: number }> {
+  return requestJson<{ deleted: boolean; eventId: number; deletedRegistrationsCount: number }>(
+    `/api/admin/events/${eventId}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
 }
 
 export function updateAdminConfig(

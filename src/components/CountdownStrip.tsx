@@ -59,7 +59,7 @@ export function CountdownStrip({ config }: CountdownStripProps) {
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex items-start gap-2.5">
               <Megaphone className="w-4 h-4 text-[#F5A623] mt-1 shrink-0" aria-hidden="true" />
-              <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
+              <p className="text-sm sm:text-base text-slate-100 leading-relaxed text-justify hyphens-auto">
                 {config.announcementText}
               </p>
             </div>

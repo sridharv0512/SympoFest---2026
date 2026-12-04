@@ -57,7 +57,7 @@ export function PassConfirmationCard({
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
               {heading}
             </h2>
-            <p className="text-sm text-slate-300 max-w-xl">{subtitle}</p>
+            <p className="text-sm text-slate-300 max-w-xl leading-relaxed text-justify hyphens-auto">{subtitle}</p>
           </div>
 
           <button

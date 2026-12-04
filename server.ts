@@ -5,6 +5,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   authenticateAdmin,
+  type AuthenticatedRequest,
+  changeAdminPassword,
   getAdminAuthStatus,
   issueAdminToken,
   issuePassDownloadToken,
@@ -16,6 +18,8 @@ import {
 import {
   createEvent,
   createRegistration,
+  deleteEventById,
+  deleteRegistrationByCode,
   DomainError,
   getAdminStats,
   getAllEvents,
@@ -25,6 +29,7 @@ import {
   initializeDatabase,
   IS_POSTGRES,
   listRegistrations,
+  resetAllRegistrations,
   updateEvent,
   updateRegistrationStatus,
   updateSymposiumConfig,
@@ -88,6 +93,11 @@ const adminAuthSetupSchema = z.object({
 const adminLoginSchema = z.object({
   email: z.string().trim().email('Valid email is required').max(150),
   password: z.string().min(1, 'Password is required').max(128),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required').max(128),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
 });
 
 const upsertEventSchema = z.object({
@@ -310,6 +320,53 @@ app.post('/api/admin/auth/login', async (req, res) => {
   }
 });
 
+app.post('/api/admin/auth/change-password', requireAdmin, async (req, res) => {
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: formatZodError(parsed.error) });
+    return;
+  }
+
+  if (parsed.data.newPassword === parsed.data.currentPassword) {
+    res.status(400).json({ error: 'New password must be different from your current password.' });
+    return;
+  }
+
+  const adminUser = (req as AuthenticatedRequest).adminUser;
+  if (!adminUser) {
+    res.status(401).json({ error: 'Administrator authentication required.' });
+    return;
+  }
+
+  try {
+    const result = await changeAdminPassword(
+      adminUser.id,
+      parsed.data.currentPassword,
+      parsed.data.newPassword,
+    );
+    if (!result.ok) {
+      if (result.reason === 'ENV_PASSCODE_ACTIVE') {
+        res.status(409).json({
+          error:
+            'Admin password is managed by the ADMIN_PASSCODE environment variable. Update it in your hosting Environment settings.',
+        });
+        return;
+      }
+      if (result.reason === 'INVALID_CURRENT_PASSWORD') {
+        res.status(401).json({ error: 'Current password is incorrect.' });
+        return;
+      }
+      res.status(404).json({ error: 'Administrator account not found.' });
+      return;
+    }
+
+    res.json({ updated: true });
+  } catch (err) {
+    console.error('Change password error:', err);
+    res.status(500).json({ error: 'Unable to update administrator password.' });
+  }
+});
+
 // Protected Admin Dashboard Routes
 app.get('/api/admin/stats', requireAdmin, async (_req, res) => {
   try {
@@ -356,6 +413,30 @@ app.patch('/api/admin/registrations/:code/status', requireAdmin, async (req, res
   } catch (err) {
     console.error('Registration status update error:', err);
     res.status(500).json({ error: 'Unable to update registration status.' });
+  }
+});
+
+app.delete('/api/admin/registrations/:code', requireAdmin, async (req, res) => {
+  try {
+    const deleted = await deleteRegistrationByCode(req.params.code);
+    if (!deleted) {
+      res.status(404).json({ error: 'Registration ID not found.' });
+      return;
+    }
+    res.json({ deleted: true, registrationCode: req.params.code.trim().toUpperCase() });
+  } catch (err) {
+    console.error('Delete registration error:', err);
+    res.status(500).json({ error: 'Unable to delete registration.' });
+  }
+});
+
+app.post('/api/admin/registrations/reset', requireAdmin, async (_req, res) => {
+  try {
+    const deletedCount = await resetAllRegistrations();
+    res.json({ reset: true, deletedCount });
+  } catch (err) {
+    console.error('Reset registrations error:', err);
+    res.status(500).json({ error: 'Unable to reset registrations.' });
   }
 });
 
@@ -413,6 +494,30 @@ app.patch('/api/admin/events/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('Update event error:', err);
     res.status(500).json({ error: 'Unable to update event.' });
+  }
+});
+
+app.delete('/api/admin/events/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid event ID.' });
+    return;
+  }
+
+  try {
+    const result = await deleteEventById(id);
+    if (!result.deleted) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    res.json({
+      deleted: true,
+      eventId: id,
+      deletedRegistrationsCount: result.deletedRegistrationsCount,
+    });
+  } catch (err) {
+    console.error('Delete event error:', err);
+    res.status(500).json({ error: 'Unable to delete event.' });
   }
 });
 
