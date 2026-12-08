@@ -1000,7 +1000,7 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
                     </button>
                     <button
                       type="button"
-                      disabled={(stats?.totalRegistrations ?? registrations.length) === 0}
+                      disabled={resettingAll}
                       onClick={() => setResetConfirmOpen(true)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
@@ -1793,7 +1793,7 @@ export function AdminView({ events, config, onDataUpdated }: AdminViewProps) {
             </div>
             <div className="p-6 space-y-4 text-sm text-slate-700">
               <p>
-                This will permanently delete <strong>all participant registrations</strong> and reset the unique ID sequence back to{' '}
+                This will permanently delete <strong>all participant registrations</strong>, reset database row IDs back to <strong>1</strong>, and reset the unique code sequence back to{' '}
                 <span className="font-mono font-bold text-[#0B1F3A]">SYMP-2026-0001</span>.
               </p>
               <p className="text-xs text-slate-500">

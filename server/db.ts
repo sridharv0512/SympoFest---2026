@@ -1177,6 +1177,12 @@ export async function resetAllRegistrations(): Promise<number> {
       await client.query(
         `INSERT INTO registration_sequences (year, last_number) VALUES (2026, 0) ON CONFLICT (year) DO UPDATE SET last_number = 0`,
       );
+      await client.query(
+        `SELECT CASE WHEN pg_get_serial_sequence('registrations', 'id') IS NOT NULL THEN setval(pg_get_serial_sequence('registrations', 'id'), 1, false) END`,
+      );
+      await client.query(
+        `SELECT CASE WHEN pg_get_serial_sequence('participants', 'id') IS NOT NULL THEN setval(pg_get_serial_sequence('participants', 'id'), 1, false) END`,
+      );
       await client.query('COMMIT');
       return deletedCount;
     } catch (err) {
@@ -1194,7 +1200,15 @@ export async function resetAllRegistrations(): Promise<number> {
     };
     db.prepare(`DELETE FROM registrations`).run();
     db.prepare(`DELETE FROM participants`).run();
-    db.prepare(`INSERT OR REPLACE INTO registration_sequences (year, last_number) VALUES (2026, 0)`).run();
+    db.prepare(
+      `INSERT OR REPLACE INTO registration_sequences (year, last_number) VALUES (2026, 0)`,
+    ).run();
+    const hasSeqTable = db
+      .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'`)
+      .get();
+    if (hasSeqTable) {
+      db.prepare(`DELETE FROM sqlite_sequence WHERE name IN ('registrations', 'participants')`).run();
+    }
     return countRow.count;
   });
 
